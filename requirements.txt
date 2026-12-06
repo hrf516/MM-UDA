@@ -1,0 +1,11 @@
+argparse
+faiss-gpu
+flash-attn
+pandas
+peft
+pytorch-lightning
+qwen-omni-utils
+torch
+transformers
+tqdm
+numpy
