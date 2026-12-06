@@ -510,8 +510,6 @@ def prepare_training_data_stage1(args, embedding_dir, round_num):
     output_file = os.path.join(args.train_data_dir, f"round_{round_num}", "training_pairs.json")
     os.makedirs(os.path.dirname(output_file), exist_ok=True)
 
-    max_threshold_adjustments = 1 if round_num >= 3 else 1
-    
     data_prep = UnsupervisedDataPreparation(
         embeddings_dir=embedding_dir,
         pos_similarity_threshold=0.87,
@@ -519,8 +517,7 @@ def prepare_training_data_stage1(args, embedding_dir, round_num):
         neg_similarity_threshold_lower=0.62,
         target_data_count=1500,
         initial_query_batch=5000,
-        output_file=output_file,
-        max_threshold_adjustments=max_threshold_adjustments
+        output_file=output_file
     )
     
     training_pairs = data_prep.run_pipeline()
