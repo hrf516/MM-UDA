@@ -1,124 +1,163 @@
-# 🎯 Unsupervised Domain Specialization for Multimodal Embeddings
+<h1 align="center">MM-UDA</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Python-3.10+-blue.svg" alt="Python">
-  <img src="https://img.shields.io/badge/PyTorch-2.0+-red.svg" alt="PyTorch">
-  <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License">
-  <a href="https://acl-demo-anonymous.github.io"><img src="https://img.shields.io/badge/Demo-Online-brightgreen.svg" alt="Demo"></a>
+  <strong>Unsupervised Domain Specialization for Multimodal Embeddings</strong><br>
+  EMNLP 2026
 </p>
 
-A unified training framework for multi-modal embedding models with two-stage contrastive learning pipeline. Supports **Omni**, **GME**, and **BGE** models across multiple datasets.
+<p align="center">
+  <a href="https://acl-demo-anonymous.github.io">Interactive Demo</a> &nbsp;·&nbsp;
+  <a href="#installation">Installation</a> &nbsp;·&nbsp;
+  <a href="#data-and-models">Data &amp; Models</a> &nbsp;·&nbsp;
+  <a href="#training">Training</a> &nbsp;·&nbsp;
+  <a href="#evaluation">Evaluation</a>
+</p>
 
-## 🌐 Demo
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/PyTorch-2.6-EE4C2C?logo=pytorch&logoColor=white" alt="PyTorch 2.6">
+</p>
 
-👉 **[Online Demo](https://acl-demo-anonymous.github.io)** - Compare retrieval results before and after fine-tuning!
+## Overview
 
-## ✨ Features
+MM-UDA specializes general-purpose multimodal embeddings for a target domain through unsupervised, two-stage contrastive learning. The implementation supports **Omni**, **GME**, and **BGE**, with experiments across games, movies, and books.
 
-- 🎛️ **Multiple Models**: Support for Qwen2.5-OmniEmbed-v0.1, GME-Qwen2-VL-7B-Instruct, and BGE-VL-MLLM-S2
-- 📊 **Multiple Datasets**: Steam, Letterboxd, and Goodreads
-- ⚡ **LoRA Fine-tuning**: Parameter-efficient training with PEFT
+1. **Initial specialization.** Construct positive and negative training pairs from pretrained embeddings, fine-tune with LoRA, and update the embedding database across training rounds.
+2. **Comparative refinement.** Compare retrieval results from the base and fine-tuned models to select training samples for further specialization.
 
-## 📁 Project Structure
+The [interactive demo](https://acl-demo-anonymous.github.io) presents retrieval examples before and after fine-tuning.
 
-```
-├── Omni/                    # Qwen2.5-OmniEmbed-v0.1
-│   ├── main.py              # Main training script
-│   ├── run_main_steam.sh    # Steam dataset training
-│   ├── run_main_letterboxd.sh
-│   ├── run_main_goodreads.sh
-│   └── run_evaluate.sh      # Evaluation script
-├── GME/                     # GME-Qwen2-VL-7B-Instruct
-│   ├── main.py
-│   ├── run_main_steam.sh
-│   ├── run_main_letterboxd.sh
-│   ├── run_main_goodreads.sh
-│   └── run_evaluate.sh
-├── BGE/                     # BGE-VL-MLLM-S2
-│   ├── main.py
-│   ├── run_main_steam.sh
-│   ├── run_main_letterboxd.sh
-│   ├── run_main_goodreads.sh
-│   └── run_evaluate.sh
-├── requirements.txt
-└── README.md
-```
+| Backend | Pretrained model | Implementation | Transformers |
+|:--|:--|:--|:--|
+| **Omni** | [OmniEmbed-v0.1](https://huggingface.co/Tevatron/OmniEmbed-v0.1) | [`Omni/`](Omni/) | 4.52.4 |
+| **GME** | [GME-Qwen2-VL-7B-Instruct](https://huggingface.co/Alibaba-NLP/gme-Qwen2-VL-7B-Instruct) | [`GME/`](GME/) | 4.51.3 |
+| **BGE** | [BGE-VL-MLLM-S2](https://huggingface.co/BAAI/BGE-VL-MLLM-S2) | [`BGE/`](BGE/) | 4.51.3 |
 
-## 🚀 Quick Start
+## Installation
 
-### Installation
-
-Use a separate Python 3.10+ environment for each backend. BGE's upstream custom model needs Transformers 4.51.3; Omni needs 4.52.4. Install the backend-specific requirements from the repository root:
+Use Python 3.10+ and a CUDA-capable GPU. Create a separate environment for each backend to keep its Transformers version compatible with the model implementation.
 
 ```bash
+git clone https://github.com/hrf516/MM-UDA.git
+cd MM-UDA
+
 python -m venv .venv-gme
 source .venv-gme/bin/activate
-pip install -r GME/requirements.txt  # or BGE/requirements.txt / Omni/requirements.txt
+pip install -r GME/requirements.txt
 ```
 
-Install a PyTorch build compatible with your CUDA driver. The smoke checks use PyTorch 2.6.0 + CUDA 12.4. FAISS runs on CPU; model inference and training use CUDA. FlashAttention is optional: loaders use PyTorch SDPA when it is unavailable. Set `CUDA_VISIBLE_DEVICES` before starting Python to select the GPU.
+For another backend, install `Omni/requirements.txt` or `BGE/requirements.txt` in its own environment. The requirements pin PyTorch 2.6.0; use a CUDA build compatible with your driver. Model computation runs on GPU, while FAISS indexes run on CPU. FlashAttention is optional, with PyTorch SDPA used when it is unavailable.
 
-The training scripts expect local model checkpoints and data paths configured in their shell scripts. Omni expects a full Thinker checkpoint with processor files; the Hugging Face `Tevatron/OmniEmbed-v0.1` release is an adapter and must first be combined with its base model.
+## Data and Models
 
-### Training
+### Datasets
 
-```bash
-# Navigate to model directory
-cd Omni  # or GME / BGE
+Download the datasets from their original sources and prepare a metadata CSV with `id`, `name`, and `description` columns. For fused text–image embeddings, image filenames should match the item ID, such as `123.jpg` or `123.png`.
 
-# Run training on specific dataset
-bash run_main_steam.sh
-bash run_main_letterboxd.sh
-bash run_main_goodreads.sh
-```
+| Dataset | Domain | Visual content | Source |
+|:--|:--|:--|:--|
+| Steam | Games | Game covers | [Steam Games Dataset](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset) |
+| Letterboxd | Movies | Movie posters | [Letterboxd Dataset](https://www.kaggle.com/datasets/gsimonx37/letterboxd) |
+| Goodreads | Books | Book covers | [Goodreads Book Graph](https://cseweb.ucsd.edu/~jmcauley/datasets/goodreads.html) |
 
-### Evaluation
+The training scripts use the following layout relative to the repository root. Update their paths to match your local files.
 
-```bash
-# Run evaluation after training
-bash run_evaluate.sh
-```
-
-## 📊 Datasets
-
-| Dataset | Domain | Images |
-|---------|--------|--------|
-| [Steam](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset) | Games | Game covers |
-| [Letterboxd](https://www.kaggle.com/datasets/gsimonx37/letterboxd) | Movies | Movie posters |
-| [Goodreads](https://cseweb.ucsd.edu/~jmcauley/datasets/goodreads.html) | Books | Book covers |
-
-### Data Preparation
-
-Organize your data as follows:
-
-```
+```text
+MM-UDA/
+├── models/                         # Model checkpoints and processor files
 ├── Steam/
 │   ├── images/
 │   └── detailed_description.csv
 ├── Letterboxd/
 │   ├── posters_cleaned/
 │   └── movies.csv
-└── Goodreads/
-    ├── book_covers/
-    └── merged_set.csv
+├── Goodreads/
+│   ├── book_covers/
+│   └── merged_set.csv
+├── BGE/
+├── GME/
+└── Omni/
 ```
 
-## 🙏 Acknowledgements
+### Model checkpoints
 
-- [Qwen](https://huggingface.co/Tevatron/OmniEmbed-v0.1) for Qwen2.5-OmniEmbed-v0.1
-- [GME](https://huggingface.co/Alibaba-NLP/gme-Qwen2-VL-7B-Instruct) for GME-Qwen2-VL-7B-Instruct
-- [BGE](https://huggingface.co/BAAI/BGE-VL-MLLM-S2) for BGE-VL-MLLM-S2
+Place each model's checkpoint and processor files under `models/`, and set `MODEL_PATH` in the corresponding training script.
 
-## Smoke checks
+For Omni, the training code expects a complete Thinker checkpoint. The [OmniEmbed-v0.1 release](https://huggingface.co/Tevatron/OmniEmbed-v0.1) contains an adapter; merge it with its [base Thinker model](https://huggingface.co/Tevatron/Qwen2.5-Omni-7B-Thinker) and save the processor files before using it as the initial model.
 
-These checks use three synthetic text/image examples and randomly initialized tiny versions of the real model architectures, with the upstream processors. They check data loading, gradients and optimizer updates, one-step training, checkpoint/LoRA export and reload, embedding generation, FAISS retrieval, and small two-stage data preparation. They do not measure pretrained model quality or reproduce paper results.
+### Initial embeddings
 
-From the repository root, download the small test assets once, then run each backend in its corresponding environment:
+Stage 1 starts from an existing embedding database. Generate it with the selected backend before launching training. For example, using **GME on Steam**:
 
 ```bash
-python tests/prepare_assets.py --output smoke-work/assets
-python tests/smoke.py --backend GME --assets smoke-work/assets --work-dir smoke-work/GME
-# Use --backend BGE or --backend Omni in that backend's environment.
+cd GME
+
+CUDA_VISIBLE_DEVICES=0 python generate_embedding_gme.py \
+    --model_path ../models/gme-Qwen2-VL-7B-Instruct \
+    --csv_file ../Steam/detailed_description.csv \
+    --image_dir ../Steam/images \
+    --output_dir ./embeddings/Steam \
+    --generate_text \
+    --generate_image \
+    --generate_fused
 ```
 
-Each run writes `report.json` plus temporary checkpoints and embeddings under `--work-dir`. A failing check returns a nonzero exit status. `--save_merged_model` and `--no-save_merged_model` explicitly control merged exports; exports preserve the active adapter for subsequent training rounds.
+The initial database must include `text_embeddings.pkl`, `text_metadata.json`, `image_embeddings.pkl`, and `image_metadata.json`. Set `BASE_DATA_PATH` in the training script to this directory.
+
+For Omni and BGE, use `generate_embedding.py` and `generate_embedding_bge.py`, respectively. Run each script with `--help` for its model and data arguments.
+
+## Training
+
+Run commands from the selected backend's directory. Before launching, configure `MODEL_PATH`, `IMAGE_DIR`, `CSV_FILE`, `BASE_DATA_PATH`, and the output directories in the chosen script.
+
+| Dataset | Training entry point |
+|:--|:--|
+| Steam | `run_main_steam.sh` |
+| Letterboxd | `run_main_letterboxd.sh` |
+| Goodreads | `run_main_goodreads.sh` |
+
+For example, from `GME/`:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 bash run_main_steam.sh
+```
+
+Each script runs both stages. Adjust the round counts, epochs, batch sizes, and learning rate in the script, or use `python main.py --help` to inspect the available options.
+
+Outputs are organized by stage and round, including training pairs, LoRA weights, final checkpoints, and embeddings used by subsequent rounds. Merged checkpoints can be enabled with `--save_merged_model` or disabled with `--no-save_merged_model`.
+
+## Evaluation
+
+Configure `run_evaluate.sh` with the model checkpoint, embedding directory, query files, and output path, then run it from the backend directory:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 bash run_evaluate.sh
+```
+
+To evaluate a fine-tuned adapter, use the script's LoRA example and set `LORA_PATH` to the saved adapter directory. Generate the retrieval database with the same model and adapter used for query encoding.
+
+The evaluation scripts support fused, text, image, and cross-modal retrieval, and write JSON reports with **Hit@1/3/5/10** and **MRR**.
+
+<details>
+<summary><strong>Repository guide</strong></summary>
+
+Each backend follows the same structure:
+
+| File or directory | Purpose |
+|:--|:--|
+| `main.py` | Two-stage training pipeline |
+| `data/` | Dataset loading and batch collation |
+| `model/` | Contrastive training interface |
+| `data_preparation.py` | Initial training-pair construction |
+| `data_preparation_enhance.py` | Comparative sample selection |
+| `generate_embedding*.py` | Text, image, and fused embedding export |
+| `evaluate_model*.py` | Retrieval evaluation |
+| `run_main_*.sh` | Dataset-specific training examples |
+| `run_evaluate.sh` | Evaluation example |
+| `requirements.txt` | Backend-specific dependencies |
+
+</details>
+
+## Acknowledgements
+
+This implementation builds on [OmniEmbed](https://huggingface.co/Tevatron/OmniEmbed-v0.1), [GME](https://huggingface.co/Alibaba-NLP/gme-Qwen2-VL-7B-Instruct), [BGE](https://huggingface.co/BAAI/BGE-VL-MLLM-S2), and the [Hugging Face](https://huggingface.co/) ecosystem. We thank the model and dataset authors for making their work available.
