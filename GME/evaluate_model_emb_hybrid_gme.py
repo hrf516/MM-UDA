@@ -1,5 +1,5 @@
 import os
-os.environ["CUDA_VISIBLE_DEVICES"] = "2"
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 import sys
 import numpy as np
 import pandas as pd

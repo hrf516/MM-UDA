@@ -69,7 +69,7 @@ class DInterface(pl.LightningDataModule):
                 if self.val_data_path:
                     self.valset = self.prepare_lm_dataset(self.val_data_path)
                 
-            if stage == 'test' or stage is None and self.test_data_path:
+            if (stage == 'test' or stage is None) and self.test_data_path:
                 self.testset = self.prepare_lm_dataset(self.test_data_path)
 
     def prepare_lm_dataset(self, data_path):    

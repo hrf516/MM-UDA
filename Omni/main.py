@@ -1,6 +1,7 @@
+from transformers.utils import is_flash_attn_2_available
 
 import os
-os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 import argparse
 import torch
 import multiprocessing
@@ -42,7 +43,7 @@ def load_model(model_path):
     processor = AutoProcessor.from_pretrained(model_path)
     model = Qwen2_5OmniThinkerForConditionalGeneration.from_pretrained(
         model_path,
-        attn_implementation="flash_attention_2",
+        attn_implementation="flash_attention_2" if is_flash_attn_2_available() else "sdpa",
         device_map="cuda:0",
         torch_dtype=torch.bfloat16
     ).eval().to('cuda:0')
@@ -104,7 +105,7 @@ def parse_args():
                         help="LoRA dropout probability")
     parser.add_argument("--lora_target_modules", type=str, default="q_proj,k_proj,v_proj,o_proj,embed_tokens",
                         help="LoRA target modules, comma separated")
-    parser.add_argument("--save_merged_model", type=bool, default=False,
+    parser.add_argument("--save_merged_model", action=argparse.BooleanOptionalAction, default=False,
                         help="Whether to save merged complete model at end of training")
     
     parser.add_argument("--batch_size", type=int, default=1,
@@ -173,7 +174,7 @@ def load_model_and_processor(args):
     print(f"Loading base model from: {args.model_path}")
     base_model = Qwen2_5OmniThinkerForConditionalGeneration.from_pretrained(
         args.model_path,
-        attn_implementation="flash_attention_2",
+        attn_implementation="flash_attention_2" if is_flash_attn_2_available() else "sdpa",
         device_map="cuda:0",
         torch_dtype=torch.bfloat16
     ).to('cuda:0')
@@ -181,7 +182,7 @@ def load_model_and_processor(args):
     if args.lora_path is not None:
         from peft import PeftModel
         print(f"Loading LoRA weights from: {args.lora_path}")
-        model = PeftModel.from_pretrained(base_model, args.lora_path)
+        model = PeftModel.from_pretrained(base_model, args.lora_path, is_trainable=True)
     else:
         from peft import LoraConfig, get_peft_model
         
@@ -200,7 +201,7 @@ def load_model_and_processor(args):
         print("Applying LoRA configuration for parameter-efficient fine-tuning")
         model.print_trainable_parameters()
         
-    model.gradient_checkpointing_enable()
+    model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     
     print("Model loading completed")
     return model, processor
@@ -232,8 +233,17 @@ def setup_callbacks(args, save_merged=False):
                         print("Merging model...")
                         
                         try:
-                            merged_model = pl_module.model.merge_and_unload()
+                            # Export a CPU copy; later rounds still need the active LoRA modules.
+                            from copy import deepcopy
+                            active_model = pl_module.model
+                            original_device = next(active_model.parameters()).device
+                            try:
+                                active_model.to("cpu")
+                                merged_model = deepcopy(active_model).merge_and_unload()
+                            finally:
+                                active_model.to(original_device)
                             merged_model.save_pretrained(merged_save_path)
+                            del merged_model
                             
                             if hasattr(pl_module, 'processor') and pl_module.processor is not None:
                                 pl_module.processor.save_pretrained(merged_save_path)
@@ -303,6 +313,7 @@ def train(args, model=None, processor=None, round_num=1):
     )
     
     logger.info("Starting training...")
+    model_interface.train()
     trainer.fit(model_interface, datamodule=data_interface, ckpt_path=args.ckpt_path if hasattr(args, 'ckpt_path') else None)
     
     return
@@ -610,7 +621,7 @@ def round_train(args, initial_model=None, initial_processor=None):
         round_args = argparse.Namespace(**vars(args))
         round_args.output_dir = round_models_dir
         round_args.train_data = train_data_path
-        round_args.max_epochs = 3
+        round_args.max_epochs = args.max_epochs
         round_args.lora_path = None 
 
         if "," in original_gpu_setting:
@@ -798,7 +809,7 @@ def enhanced_round_train(args, initial_model=None, initial_processor=None):
         round_args.output_dir = round_models_dir
         round_args.train_data = train_data_path
         round_args.lora_path = None
-        round_args.max_epochs = 3
+        round_args.max_epochs = args.max_epochs
         
         if current_model is None or current_processor is None:
             if round_num == 1:

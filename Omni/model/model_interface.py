@@ -60,7 +60,8 @@ class ModelInterface(pl.LightningModule):
         self.sample_data = []
         
     def generate_embeddings(self, messages):
-        texts = self.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)[0] + "<|endoftext|>"
+        rendered = self.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        texts = (rendered if isinstance(rendered, str) else rendered[0]) + "<|endoftext|>"
         audio_inputs, image_inputs, video_inputs = process_mm_info(messages, use_audio_in_video=False)
         inputs = self.processor(
             text=texts,
@@ -78,7 +79,9 @@ class ModelInterface(pl.LightningModule):
         model_outputs = self.model(**inputs, return_dict=True, output_hidden_states=True)
 
         last_hidden_state = model_outputs.hidden_states[-1]
-        reps = last_hidden_state[:, -1]
+        positions = torch.arange(inputs["attention_mask"].shape[1], device=last_hidden_state.device)
+        last_positions = positions.masked_fill(~inputs["attention_mask"].bool(), -1).max(dim=1).values
+        reps = last_hidden_state[torch.arange(last_hidden_state.shape[0], device=last_hidden_state.device), last_positions]
         reps = torch.nn.functional.normalize(reps, p=2, dim=-1)
         
         reps = reps.squeeze(0)
@@ -287,13 +290,17 @@ class ModelInterface(pl.LightningModule):
                 print(f"Using Gaussian Mixture Model to classify samples...")
                 X = np.array(self.sample_losses).reshape(-1, 1)
                 
-                gmm = GaussianMixture(n_components=2, random_state=42)
-                gmm.fit(X)
-                
-                labels = gmm.predict(X)
-                means = gmm.means_.flatten()
-                high_loss_cluster = 0 if means[0] > means[1] else 1
-                
+                if len(X) >= 2 and np.unique(X).size >= 2:
+                    gmm = GaussianMixture(n_components=2, random_state=42)
+                    gmm.fit(X)
+                    labels = gmm.predict(X)
+                    means = gmm.means_.flatten()
+                    high_loss_cluster = int(np.argmax(means))
+                else:
+                    # A single/distinct loss cannot identify two GMM components.
+                    labels = np.zeros(len(X), dtype=int)
+                    high_loss_cluster = 1
+
                 low_loss_query_idxs = []
                 high_loss_query_idxs = []
                 

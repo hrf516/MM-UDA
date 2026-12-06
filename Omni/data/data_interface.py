@@ -1,3 +1,4 @@
+from transformers.utils import is_flash_attn_2_available
 
 import inspect
 import importlib
@@ -61,7 +62,7 @@ class DInterface(pl.LightningDataModule):
             print(f"Loading base model from {self.model_path}")
             base_model = Qwen2_5OmniThinkerForConditionalGeneration.from_pretrained(
                 self.model_path,
-                attn_implementation="flash_attention_2",
+                attn_implementation="flash_attention_2" if is_flash_attn_2_available() else "sdpa",
                 device_map="auto",
                 torch_dtype=torch.bfloat16
             )
@@ -87,7 +88,7 @@ class DInterface(pl.LightningDataModule):
                 if self.val_data_path:
                     self.valset = self.prepare_lm_dataset(self.val_data_path)
                 
-            if stage == 'test' or stage is None and self.test_data_path:
+            if (stage == 'test' or stage is None) and self.test_data_path:
                 self.testset = self.prepare_lm_dataset(self.test_data_path)
 
     def prepare_lm_dataset(self, data_path):    

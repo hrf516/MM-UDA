@@ -5,7 +5,8 @@ from transformers import AutoProcessor, Qwen2_5OmniThinkerForConditionalGenerati
 from qwen_omni_utils import process_mm_info
 
 def generate_embeddings(model, processor, messages):
-    texts = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)[0] + "<|endoftext|>"
+    rendered = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+    texts = (rendered if isinstance(rendered, str) else rendered[0]) + "<|endoftext|>"
     audio_inputs, image_inputs, video_inputs = process_mm_info(messages, use_audio_in_video=False)
     inputs = processor(
         text=texts,
@@ -23,7 +24,9 @@ def generate_embeddings(model, processor, messages):
     model_outputs = model(**inputs, return_dict=True, output_hidden_states=True)
 
     last_hidden_state = model_outputs.hidden_states[-1]
-    reps = last_hidden_state[:, -1]
+    positions = torch.arange(inputs["attention_mask"].shape[1], device=last_hidden_state.device)
+    last_positions = positions.masked_fill(~inputs["attention_mask"].bool(), -1).max(dim=1).values
+    reps = last_hidden_state[torch.arange(last_hidden_state.shape[0], device=last_hidden_state.device), last_positions]
     reps = torch.nn.functional.normalize(reps, p=2, dim=-1)
     
     reps = reps.squeeze(0)

@@ -3,7 +3,7 @@
 # 运行完整的两阶段训练Pipeline
 
 # 设置GPU设备
-export CUDA_VISIBLE_DEVICES=0
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
 
 # 基础参数
 MODEL_PATH="../models/gme-Qwen2-VL-7B-Instruct"

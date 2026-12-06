@@ -166,17 +166,22 @@ class ModelInterface(pl.LightningModule):
         pooling_mask: Optional[torch.LongTensor] = None,
         **kwargs
     ) -> torch.Tensor:
+        base = self.model.get_base_model() if hasattr(self.model, "get_base_model") else self.model
+        text_model = getattr(base.model, "language_model", base.model)
+        vision_model = getattr(base, "visual", None)
+        if vision_model is None:
+            vision_model = base.model.visual
         if inputs_embeds is None:
-            inputs_embeds = self.model.model.model.embed_tokens(input_ids)
+            inputs_embeds = base.get_input_embeddings()(input_ids)
             if pixel_values is not None:
-                pixel_values = pixel_values.type(self.model.model.visual.get_dtype())
-                image_embeds = self.model.model.visual(pixel_values, grid_thw=image_grid_thw).to(inputs_embeds.device)
-                image_mask = input_ids == self.model.model.config.image_token_id
+                pixel_values = pixel_values.type(next(vision_model.parameters()).dtype)
+                image_embeds = vision_model(pixel_values, grid_thw=image_grid_thw).to(inputs_embeds.device)
+                image_mask = input_ids == base.config.image_token_id
                 inputs_embeds[image_mask] = image_embeds.to(inputs_embeds.dtype)
             if attention_mask is not None:
                 attention_mask = attention_mask.to(inputs_embeds.device)
 
-        outputs = self.model.model.model(
+        outputs = text_model(
             input_ids=None,
             position_ids=position_ids,
             attention_mask=attention_mask,
@@ -206,9 +211,7 @@ class ModelInterface(pl.LightningModule):
             if not is_query or instruction is None:
                 instruction = self.defualt_instruction
             input_str = ''
-            if i is None:
-                input_images = None
-            else:
+            if i is not None:
                 input_str += '<|vision_start|><|image_pad|><|vision_end|>'
                 i = fetch_image(i)
                 input_images.append(i)
@@ -219,7 +222,7 @@ class ModelInterface(pl.LightningModule):
 
         inputs = self.processor(
             text=input_texts,
-            images=input_images,
+            images=input_images or None,
             padding="longest",
             truncation=True,
             max_length=400,
@@ -470,13 +473,17 @@ class ModelInterface(pl.LightningModule):
                 print(f"使用高斯混合模型对样本进行分类...")
                 X = np.array(self.sample_losses).reshape(-1, 1)
                 
-                gmm = GaussianMixture(n_components=2, random_state=42)
-                gmm.fit(X)
-                
-                labels = gmm.predict(X)
-                means = gmm.means_.flatten()
-                high_loss_cluster = 0 if means[0] > means[1] else 1
-                
+                if len(X) >= 2 and np.unique(X).size >= 2:
+                    gmm = GaussianMixture(n_components=2, random_state=42)
+                    gmm.fit(X)
+                    labels = gmm.predict(X)
+                    means = gmm.means_.flatten()
+                    high_loss_cluster = int(np.argmax(means))
+                else:
+                    # A single/distinct loss cannot identify two GMM components.
+                    labels = np.zeros(len(X), dtype=int)
+                    high_loss_cluster = 1
+
                 low_loss_query_idxs = []
                 high_loss_query_idxs = []
                 

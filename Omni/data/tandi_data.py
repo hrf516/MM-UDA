@@ -39,7 +39,8 @@ class TandiDataset(Dataset):
             self.data.append({
                 "query": query_message,
                 "positives": positive_messages,
-                "negatives": negative_messages
+                "negatives": negative_messages,
+                "query_idx": query_item.get("query_idx", -1)
             })
     
     def _create_message(self, metadata):
@@ -56,7 +57,7 @@ class TandiDataset(Dataset):
         elif item_type == 'video':
             video_path = metadata.get('path', metadata.get('video_url', ''))
             return video_message_template(video_path)
-        elif item_type == 'hybrid':
+        elif item_type in ('hybrid', 'fused'):
             content = metadata.get('content', metadata.get('text', ''))
             image_path = metadata.get('path', metadata.get('image_url', ''))
             return hybrid_message_template(content, image_path)

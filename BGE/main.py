@@ -1,5 +1,5 @@
 import os
-os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 import argparse
 import torch
 import multiprocessing
@@ -13,7 +13,7 @@ from peft import PeftModel, LoraConfig, get_peft_model
 
 from data.data_interface import DInterface
 from model.model_interface import ModelInterface
-from bge_interface_train import BGEInterface
+from bge_interface import BGEInterface
 from generate_embedding_bge import (
     load_model as load_bge_model, 
     combine_all_embeddings,
@@ -92,7 +92,7 @@ def parse_args():
                         help="LoRA dropout概率")
     parser.add_argument("--lora_target_modules", type=str, default="q_proj,k_proj,v_proj,o_proj,embed_tokens,gate_proj",
                         help="LoRA目标模块，用逗号分隔")
-    parser.add_argument("--save_merged_model", type=bool, default=True,
+    parser.add_argument("--save_merged_model", action=argparse.BooleanOptionalAction, default=True,
                         help="是否在训练结束时保存合并后的完整模型")
     
     parser.add_argument("--batch_size", type=int, default=1,
@@ -162,14 +162,10 @@ def load_bge_model_with_lora(args):
         base_bge_model = BGEInterface(model_name=args.model_path, device="cuda")
         
         logger.info(f"应用LoRA权重: {args.lora_path}")
-        model_with_lora = PeftModel.from_pretrained(base_bge_model.model, args.lora_path)
-        
-        logger.info("合并LoRA权重到基础模型...")
-        merged_model = model_with_lora.merge_and_unload()
-        
-        base_bge_model.model = merged_model
-        
-        logger.info("LoRA权重应用完成")
+        base_bge_model.model = PeftModel.from_pretrained(
+            base_bge_model.model, args.lora_path, is_trainable=True
+        )
+
         return base_bge_model
         
     else:
@@ -220,8 +216,17 @@ def setup_callbacks(args, save_merged=False):
                         print("正在合并模型...")
                         
                         try:
-                            merged_model = pl_module.bge_model.model.merge_and_unload()
+                            # Export a CPU copy; later rounds still need the active LoRA modules.
+                            from copy import deepcopy
+                            active_model = pl_module.bge_model.model
+                            original_device = next(active_model.parameters()).device
+                            try:
+                                active_model.to("cpu")
+                                merged_model = deepcopy(active_model).merge_and_unload()
+                            finally:
+                                active_model.to(original_device)
                             merged_model.save_pretrained(merged_save_path)
+                            del merged_model
                             
                             if hasattr(pl_module.bge_model, 'processor') and pl_module.bge_model.processor is not None:
                                 pl_module.bge_model.processor.save_pretrained(merged_save_path)
@@ -259,6 +264,8 @@ def setup_callbacks(args, save_merged=False):
                 
                 for root, dirs, files in os.walk(source_model_path):
                     for file in files:
+                        if file.endswith((".safetensors", ".bin", ".pt", ".index.json")):
+                            continue
                         source_file = os.path.join(root, file)
                         rel_path = os.path.relpath(source_file, source_model_path)
                         target_file = os.path.join(target_path, rel_path)
@@ -333,6 +340,7 @@ def train(args, bge_model=None, round_num=1):
     )
     
     logger.info("开始训练...")
+    model_interface.train()
     trainer.fit(model_interface, datamodule=data_interface, ckpt_path=args.ckpt_path if hasattr(args, 'ckpt_path') else None)
     
     return
@@ -631,7 +639,7 @@ def round_train(args, initial_bge_model=None):
         round_args = argparse.Namespace(**vars(args))
         round_args.output_dir = round_models_dir
         round_args.train_data = train_data_path
-        round_args.max_epochs = 3
+        round_args.max_epochs = args.max_epochs
         round_args.lora_path = None 
 
         if "," in original_gpu_setting:
@@ -811,7 +819,7 @@ def enhanced_round_train(args, initial_bge_model=None):
         round_args.output_dir = round_models_dir
         round_args.train_data = train_data_path
         round_args.lora_path = None
-        round_args.max_epochs = 3
+        round_args.max_epochs = args.max_epochs
         
         if current_bge_model is None:
             if round_num == 1:

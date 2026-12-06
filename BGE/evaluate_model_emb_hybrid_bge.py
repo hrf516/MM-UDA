@@ -1,5 +1,5 @@
 import os
-os.environ["CUDA_VISIBLE_DEVICES"] = "4"
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 os.environ["TOKENIZERS_PARALLELISM"] = "False"
 import sys
 import numpy as np
@@ -666,10 +666,11 @@ def main():
                         help="Query embedding instruction")
     parser.add_argument("--is_query", action="store_true",
                         help="Whether in query mode")
-    parser.add_argument("--gpu_id", type=str, default="3",
+    parser.add_argument("--gpu_id", type=str, default=os.environ.get("CUDA_VISIBLE_DEVICES", "0"),
                         help="GPU device ID")
     
     args = parser.parse_args()
+    os.environ["CUDA_VISIBLE_DEVICES"] = args.gpu_id
     
     
     logger.info("Loading BGE model...")

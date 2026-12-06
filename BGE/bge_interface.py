@@ -1,3 +1,4 @@
+from transformers.utils import is_flash_attn_2_available
 import torch
 from transformers import AutoModel
 from PIL import Image
@@ -23,14 +24,14 @@ class BGEInterface:
             self.model = AutoModel.from_pretrained(
                 self.model_name, 
                 trust_remote_code=True,
-                attn_implementation="flash_attention_2",
+                attn_implementation="flash_attention_2" if is_flash_attn_2_available() else "sdpa",
                 torch_dtype=torch.bfloat16,
                 device_map="cuda:0"
             )
             self.model.eval()
             self.model.to(self.device)
             
-            with torch.no_grad():
+            with torch.set_grad_enabled(self.model.training and torch.is_grad_enabled()):
                 self.model.set_processor(self.model_name)
             
             logger.info("BGE模型加载完成")
@@ -61,7 +62,7 @@ class BGEInterface:
             batch_texts = texts[batch_start:batch_end]
             
             try:
-                with torch.no_grad():
+                with torch.set_grad_enabled(self.model.training and torch.is_grad_enabled()):
                     batch_embeddings = []
                     for text in batch_texts:
                         mode = "q" if is_query else "c"
@@ -88,7 +89,7 @@ class BGEInterface:
                         
             except Exception as e:
                 logger.error(f"处理文本批次 {batch_idx+1} 时出错: {str(e)}")
-                continue
+                raise
         
         if all_embeddings:
             return torch.cat(all_embeddings, dim=0)
@@ -117,7 +118,7 @@ class BGEInterface:
             batch_images = images[batch_start:batch_end]
             
             try:
-                with torch.no_grad():
+                with torch.set_grad_enabled(self.model.training and torch.is_grad_enabled()):
                     processed_images = []
                     for img in batch_images:
                         if isinstance(img, str):
@@ -146,7 +147,7 @@ class BGEInterface:
                         
             except Exception as e:
                 logger.error(f"处理图像批次 {batch_idx+1} 时出错: {str(e)}")
-                continue
+                raise
         
         if all_embeddings:
             return torch.cat(all_embeddings, dim=0)
@@ -179,7 +180,7 @@ class BGEInterface:
             batch_images = images[batch_start:batch_end]
             
             try:
-                with torch.no_grad():
+                with torch.set_grad_enabled(self.model.training and torch.is_grad_enabled()):
                     batch_embeddings = []
                     
                     for text, img in zip(batch_texts, batch_images):
@@ -229,7 +230,7 @@ class BGEInterface:
                         
             except Exception as e:
                 logger.error(f"处理融合嵌入批次 {batch_idx+1} 时出错: {str(e)}")
-                continue
+                raise
         
         if all_embeddings:
             return torch.cat(all_embeddings, dim=0)

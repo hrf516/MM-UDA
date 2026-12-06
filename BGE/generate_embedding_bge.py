@@ -496,7 +496,7 @@ def parse_args():
                         help="BGE model name")
     parser.add_argument("--device", type=str, default="cuda",
                         help="Device type")
-    parser.add_argument("--gpu_id", type=str, default="3",
+    parser.add_argument("--gpu_id", type=str, default=os.environ.get("CUDA_VISIBLE_DEVICES", "0"),
                         help="GPU device ID")
     
     parser.add_argument("--output_dir", type=str, default="./Letterboxd_Enhanced_train/data/embeddings/round_1/",

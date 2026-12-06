@@ -53,7 +53,7 @@ class TandiDataset(Dataset):
                 "text": content,
                 "image": None
             }
-        elif item_type == 'image':
+        elif item_type in ('image', 'hybrid', 'fused'):
             image_path = metadata.get('path', metadata.get('image_url', ''))
             text_content = metadata.get('content', metadata.get('text', ''))
             

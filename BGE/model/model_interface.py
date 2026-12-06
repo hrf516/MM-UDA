@@ -81,7 +81,12 @@ class ModelInterface(pl.LightningModule):
         image = data_item.get("image", None)
         
         try:
-            if image is not None:
+            if image is not None and text:
+                embeddings = self.bge_model.get_fused_embeddings(
+                    texts=[text], images=[image], is_query=is_query,
+                    batch_size=1, show_progress_bar=False
+                )
+            elif image is not None:
                 embeddings = self.bge_model.get_image_embeddings(
                     images=[image],
                     is_query=is_query,
@@ -100,11 +105,11 @@ class ModelInterface(pl.LightningModule):
                 torch.cuda.empty_cache()
                 return embeddings[0]
             else:
-                return None
+                raise RuntimeError("BGE returned no embedding for a training sample")
                 
         except Exception as e:
             logger.error(f"Error generating embeddings: {str(e)}")
-            return torch.zeros(1024)
+            raise
         
     def forward(self, batch):
         queries = batch['query']
@@ -320,13 +325,17 @@ class ModelInterface(pl.LightningModule):
                 print(f"Using Gaussian Mixture Model to classify samples...")
                 X = np.array(self.sample_losses).reshape(-1, 1)
                 
-                gmm = GaussianMixture(n_components=2, random_state=42)
-                gmm.fit(X)
-                
-                labels = gmm.predict(X)
-                means = gmm.means_.flatten()
-                high_loss_cluster = 0 if means[0] > means[1] else 1
-                
+                if len(X) >= 2 and np.unique(X).size >= 2:
+                    gmm = GaussianMixture(n_components=2, random_state=42)
+                    gmm.fit(X)
+                    labels = gmm.predict(X)
+                    means = gmm.means_.flatten()
+                    high_loss_cluster = int(np.argmax(means))
+                else:
+                    # A single/distinct loss cannot identify two GMM components.
+                    labels = np.zeros(len(X), dtype=int)
+                    high_loss_cluster = 1
+
                 low_loss_query_idxs = []
                 high_loss_query_idxs = []
                 

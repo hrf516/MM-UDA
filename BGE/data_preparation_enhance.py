@@ -90,7 +90,7 @@ class ModelComparisonDataPreparation:
         
         self.training_pairs = []
         
-        os.makedirs(os.path.dirname(output_file), exist_ok=True)
+        os.makedirs(os.path.dirname(output_file) or ".", exist_ok=True)
     
 
     def load_embeddings(self):
@@ -331,8 +331,8 @@ class ModelComparisonDataPreparation:
             faiss.normalize_L2(ft_embedding_np)
             
             k = max(1500, self.negative_end_idx + 50)
-            base_scores, base_indices = base_target_faiss_index.search(base_embedding_np, k)
-            ft_scores, ft_indices = ft_target_faiss_index.search(ft_embedding_np, k)
+            base_scores, base_indices = base_target_faiss_index.search(base_embedding_np, min(k, base_target_faiss_index.ntotal))
+            ft_scores, ft_indices = ft_target_faiss_index.search(ft_embedding_np, min(k, ft_target_faiss_index.ntotal))
             
             base_results = []
             for i in range(min(k, len(base_indices[0]))):

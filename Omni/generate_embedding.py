@@ -1,3 +1,4 @@
+from transformers.utils import is_flash_attn_2_available
 import torch
 import os
 import argparse
@@ -37,7 +38,7 @@ def load_model(model_path):
     processor = AutoProcessor.from_pretrained(model_path)
     model = Qwen2_5OmniThinkerForConditionalGeneration.from_pretrained(
         model_path,
-        attn_implementation="flash_attention_2",
+        attn_implementation="flash_attention_2" if is_flash_attn_2_available() else "sdpa",
         device_map="cuda:0",
         torch_dtype=torch.bfloat16
     ).eval()
@@ -521,7 +522,7 @@ def parse_args():
     
     parser.add_argument("--model_path", type=str, default="./Letterboxd_enhanced_hybrid/edition1/models/round_1/merged_model/",
                         help="Model path")
-    parser.add_argument("--gpu_id", type=str, default="2",
+    parser.add_argument("--gpu_id", type=str, default=os.environ.get("CUDA_VISIBLE_DEVICES", "0"),
                         help="GPU device ID")
     
     parser.add_argument("--output_dir", type=str, default="./Letterboxd_enhanced_hybrid/edition1/data/embeddings/round_1/",

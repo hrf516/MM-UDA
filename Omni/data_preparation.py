@@ -535,11 +535,11 @@ class UnsupervisedDataPreparation:
 
         logger.info("\nFinal modality statistics:")
         logger.info(f"Total positive samples: {total_pos_text + total_pos_image}")
-        logger.info(f"  - Text: {total_pos_text} ({total_pos_text/(total_pos_text + total_pos_image)*100:.1f}%)")
-        logger.info(f"  - Image: {total_pos_image} ({total_pos_image/(total_pos_text + total_pos_image)*100:.1f}%)")
+        logger.info(f"  - Text: {total_pos_text} ({total_pos_text/max(1, total_pos_text + total_pos_image)*100:.1f}%)")
+        logger.info(f"  - Image: {total_pos_image} ({total_pos_image/max(1, total_pos_text + total_pos_image)*100:.1f}%)")
         logger.info(f"Total negative samples: {total_neg_text + total_neg_image}")
-        logger.info(f"  - Text: {total_neg_text} ({total_neg_text/(total_neg_text + total_neg_image)*100:.1f}%)")
-        logger.info(f"  - Image: {total_neg_image} ({total_neg_image/(total_neg_text + total_neg_image)*100:.1f}%)")
+        logger.info(f"  - Text: {total_neg_text} ({total_neg_text/max(1, total_neg_text + total_neg_image)*100:.1f}%)")
+        logger.info(f"  - Image: {total_neg_image} ({total_neg_image/max(1, total_neg_text + total_neg_image)*100:.1f}%)")
 
         self.training_pairs = training_data
         gc.collect()
@@ -565,7 +565,7 @@ class UnsupervisedDataPreparation:
         
     
     def save_training_data(self, output_file="finetune_data/tandi/training_pairs.json"):
-        os.makedirs(os.path.dirname(output_file), exist_ok=True)
+        os.makedirs(os.path.dirname(output_file) or ".", exist_ok=True)
         training_pairs_json_serializable = convert_numpy_types(self.training_pairs)
         with open(output_file, "w", encoding="utf-8") as f:
             json.dump(training_pairs_json_serializable, f, ensure_ascii=False, indent=2)

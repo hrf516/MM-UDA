@@ -1,7 +1,6 @@
 import torch
 import json
 import os
-from transformers import AutoProcessor, Qwen2_5OmniThinkerForConditionalGeneration
 from qwen_omni_utils import process_mm_info
 
 def generate_embeddings(model, processor, messages):

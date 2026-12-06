@@ -1,5 +1,6 @@
+from transformers.utils import is_flash_attn_2_available
 import os
-os.environ["CUDA_VISIBLE_DEVICES"] = "7"
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 import sys
 import numpy as np
 import pandas as pd
@@ -39,7 +40,7 @@ def load_omni_model(model_path, lora_path=None):
     processor = AutoProcessor.from_pretrained(model_path)
     model = Qwen2_5OmniThinkerForConditionalGeneration.from_pretrained(
         model_path,
-        attn_implementation="flash_attention_2",
+        attn_implementation="flash_attention_2" if is_flash_attn_2_available() else "sdpa",
         device_map="auto",
         torch_dtype=torch.bfloat16
     )
@@ -669,10 +670,11 @@ def main():
                         help="Evaluation results output file path")
     parser.add_argument("--batch_size", type=int, default=8,
                         help="Query embedding generation batch size")
-    parser.add_argument("--gpu_id", type=str, default="1",
+    parser.add_argument("--gpu_id", type=str, default=os.environ.get("CUDA_VISIBLE_DEVICES", "0"),
                         help="GPU device ID")
     
     args = parser.parse_args()
+    os.environ["CUDA_VISIBLE_DEVICES"] = args.gpu_id
     
     
     logger.info("Loading Omni model...")

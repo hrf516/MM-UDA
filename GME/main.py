@@ -1,5 +1,6 @@
+from transformers.utils import is_flash_attn_2_available
 import os
-os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 import argparse
 import torch
 import multiprocessing
@@ -100,7 +101,7 @@ def parse_args():
                         help="LoRA dropout概率")
     parser.add_argument("--lora_target_modules", type=str, default="q_proj,k_proj,v_proj,o_proj,embed_tokens,gate_proj",
                         help="LoRA目标模块，用逗号分隔")
-    parser.add_argument("--save_merged_model", type=bool, default=True,
+    parser.add_argument("--save_merged_model", action=argparse.BooleanOptionalAction, default=True,
                         help="是否在训练结束时保存合并后的完整模型")
     
     parser.add_argument("--batch_size", type=int, default=1,
@@ -171,7 +172,7 @@ def load_base_model_and_processor(model_path, min_image_tokens=256, max_image_to
         model_path,
         torch_dtype=torch.bfloat16,
         device_map="cuda:0",
-        attn_implementation="flash_attention_2",
+        attn_implementation="flash_attention_2" if is_flash_attn_2_available() else "sdpa",
     )
     
     logger.info("基础模型加载完成")
@@ -205,33 +206,17 @@ def load_model_and_processor(args):
             args.model_path,
             torch_dtype=torch.float16,
             device_map="auto",
-            attn_implementation="flash_attention_2",
+            attn_implementation="flash_attention_2" if is_flash_attn_2_available() else "sdpa",
         )
                
         print(f"应用LoRA权重: {args.lora_path}")
-        model_with_lora = PeftModel.from_pretrained(base_model, args.lora_path)
-        
-        print("合并LoRA权重到基础模型...")
-        merged_model = model_with_lora.merge_and_unload()
-        
-        import tempfile
-        temp_dir = tempfile.mkdtemp()
-        merged_model_path = os.path.join(temp_dir, "merged_model")
-        merged_model.save_pretrained(merged_model_path)
-        
+        model_with_lora = PeftModel.from_pretrained(
+            base_model, args.lora_path, is_trainable=True
+        )
         processor = AutoProcessor.from_pretrained(args.model_path, trust_remote_code=True)
-        processor.save_pretrained(merged_model_path)
-        
-        print(f"合并后的模型已保存至临时目录: {merged_model_path}")
-        
-        del base_model
-        del model_with_lora
-        del merged_model
-        torch.cuda.empty_cache()
-        
-        base_model, processor = load_base_model_and_processor(merged_model_path)
-        gme_model = create_gme_model(base_model, processor)
-        
+        processor.tokenizer.padding_side = 'right'
+        gme_model = create_gme_model(model_with_lora, processor, max_length=args.max_length)
+
     else:
         print("加载基础模型和processor，然后配置LoRA")
         
@@ -285,8 +270,17 @@ def setup_callbacks(args, save_merged=False):
                         print("正在合并模型...")
                         
                         try:
-                            merged_model = pl_module.model.merge_and_unload()
+                            # Export a CPU copy; later rounds still need the active LoRA modules.
+                            from copy import deepcopy
+                            active_model = pl_module.model
+                            original_device = next(active_model.parameters()).device
+                            try:
+                                active_model.to("cpu")
+                                merged_model = deepcopy(active_model).merge_and_unload()
+                            finally:
+                                active_model.to(original_device)
                             merged_model.save_pretrained(merged_save_path)
+                            del merged_model
                             
                             if hasattr(pl_module, 'processor') and pl_module.processor is not None:
                                 pl_module.processor.save_pretrained(merged_save_path)
@@ -355,6 +349,7 @@ def train(args, gme_model=None, round_num=1):
     )
     
     logger.info("开始训练...")
+    model_interface.train()
     trainer.fit(model_interface, datamodule=data_interface, ckpt_path=args.ckpt_path if hasattr(args, 'ckpt_path') else None)
     
     return
@@ -653,7 +648,7 @@ def round_train(args, initial_gme_model=None):
         round_args = argparse.Namespace(**vars(args))
         round_args.output_dir = round_models_dir
         round_args.train_data = train_data_path
-        round_args.max_epochs = 3
+        round_args.max_epochs = args.max_epochs
         round_args.lora_path = None 
 
         if "," in original_gpu_setting:
@@ -833,7 +828,7 @@ def enhanced_round_train(args, initial_gme_model=None):
         round_args.output_dir = round_models_dir
         round_args.train_data = train_data_path
         round_args.lora_path = None
-        round_args.max_epochs = 3
+        round_args.max_epochs = args.max_epochs
         
         if current_gme_model is None:
             if round_num == 1:

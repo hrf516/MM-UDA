@@ -3,7 +3,7 @@
 # 支持基础模型评估和LoRA微调模型评估
 
 # 设置GPU设备
-export CUDA_VISIBLE_DEVICES=0
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
 
 # 基础参数
 MODEL_NAME="../models/BGE-VL-MLLM-S2"

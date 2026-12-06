@@ -3,7 +3,7 @@
 # Run complete two-stage training pipeline
 
 # Set GPU device
-export CUDA_VISIBLE_DEVICES=0
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
 
 # Basic parameters
 MODEL_PATH="../models/Qwen2.5-OmniEmbed-v0.1"

@@ -499,7 +499,7 @@ def parse_args():
     
     parser.add_argument("--model_path", type=str, default="./Letterboxd_Enhanced_train/models/round_2/merged_model/",
                         help="GME模型路径或模型名称")
-    parser.add_argument("--gpu_id", type=str, default="3",
+    parser.add_argument("--gpu_id", type=str, default=os.environ.get("CUDA_VISIBLE_DEVICES", "0"),
                         help="GPU设备ID")
     
     parser.add_argument("--output_dir", type=str, default="./Letterboxd_Enhanced_train/data/embeddings/round_2/",

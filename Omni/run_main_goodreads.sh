@@ -3,7 +3,7 @@
 # 支持多种运行模式：train, test, round_train, enhanced_round_train, full_pipeline
 
 # 设置GPU设备
-export CUDA_VISIBLE_DEVICES=0
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
 
 # 基础参数
 MODEL_PATH="./models/Qwen2.5-OmniEmbed-v0.1"
